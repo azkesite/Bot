@@ -1,0 +1,35 @@
+[bot]
+name = "BOT名称"
+persona = "角色设定/主要用途"
+
+[llm]
+api_key = "请替换，或使用 BOT_API_KEY 环境变量"
+base_url = "https://api.openai.com/v1"
+planner_model = "请填写支持 tool calling 的模型"
+replyer_model = "请填写回复模型"
+perception_model = "请填写感知模型"
+timeout_seconds = 30.0
+max_retries = 2
+
+[features]
+emotion = true
+cognition = true
+timing = true
+user_profile = true
+file_tools = true
+context_summary = true
+mcp = false
+
+[runtime]
+max_agent_steps = 10
+max_consecutive_llm_failures = 3
+context_max_messages = 80
+context_max_chars = 40000
+keep_recent_blocks = 16
+file_max_bytes = 1048576
+list_max_entries = 200
+
+[paths]
+data_dir = ".bot_data"
+work_dir = ".bot_data/workspace"
+
