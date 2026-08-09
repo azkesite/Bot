@@ -32,4 +32,3 @@ list_max_entries = 200
 [paths]
 data_dir = ".bot_data"
 work_dir = ".bot_data/workspace"
-

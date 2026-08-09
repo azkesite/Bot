@@ -1,9 +1,9 @@
 .venv/
 .bot_data/
+config.toml
 .pytest_cache/
 __pycache__/
 *.py[cod]
 *.egg-info/
 dist/
 build/
-
