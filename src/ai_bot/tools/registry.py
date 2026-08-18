@@ -13,6 +13,8 @@ from ai_bot.planner import Replyer
 
 logger = logging.getLogger(__name__)
 
+MessageSender = Callable[[str], Awaitable[None]]
+
 
 class ToolError(RuntimeError):
     pass
@@ -33,6 +35,8 @@ class ToolContext:
     input_queue: asyncio.Queue[str]
     work_dir: Path
     runtime: RuntimeSettings
+    message_sender: MessageSender | None = None
+    exit_commands_enabled: bool = True
 
 
 ToolHandler = Callable[[dict[str, Any], ToolContext, ToolCall], Awaitable[ToolResult]]

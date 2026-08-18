@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from ai_bot.tools.registry import (
     ToolRegistry,
     ToolSecurityError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _require_string(arguments: dict[str, Any], key: str) -> str:
@@ -37,6 +40,18 @@ async def _send_message(
 ) -> ToolResult:
     reason = _require_string(arguments, "reason")
     reply = await context.replyer.generate(reason, context.state.messages)
+    if context.message_sender is not None:
+        try:
+            await context.message_sender(reply)
+        except Exception as exc:  # 外部消息通道的故障隔离边界，保留实际回复文本。
+            logger.exception("send_message 投递到外部通道失败：%s", exc)
+            return ToolResult(
+                call.id,
+                call.name,
+                f"消息投递失败：{exc}；未发送的实际回复：{reply}",
+                user_visible=False,
+                important=True,
+            )
     return ToolResult(
         call.id,
         call.name,
@@ -66,7 +81,10 @@ async def _wait(
             f"等待已超时：{seconds} 秒内没有收到用户输入。",
             important=True,
         )
-    if text.strip().lower() in {"/exit", "/quit"}:
+    if context.exit_commands_enabled and text.strip().lower() in {
+        "/exit",
+        "/quit",
+    }:
         # 交还给 Runtime 统一处理全局退出，避免 wait 吞掉控制命令。
         context.input_queue.put_nowait(text)
         return ToolResult(
@@ -93,7 +111,7 @@ async def _stop(
     return ToolResult(
         call.id,
         call.name,
-        "当前 Agent 推理轮已结束；CLI 程序继续等待下一条用户消息。",
+        "当前 Agent 推理轮已结束；会话继续等待下一条用户消息。",
         should_stop=True,
         important=False,
     )

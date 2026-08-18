@@ -1,10 +1,10 @@
-# 阶段一：独立 CLI Agent 原型
+# Python 异步 AI Agent：CLI 与 NapCat QQ 多会话
 
-这是一个 Python 3.11+ 的异步单会话 CLI Agent。`Planner` 只做决策，只有
+阶段一提供 Python 3.11+ 的异步单会话 CLI Agent。`Planner` 只做决策，只有
 `send_message` 会调用独立的 `Replyer` 产生用户可见文本；所有工具结果都会
 回写消息历史，然后 Planner 继续判断，直到 `wait` 或 `stop`。
 
-名称与人设仍采用需求中的占位符，均可通过配置修改。
+阶段二新增 NapCat OneBot 11 WebSocket 和 QQ 多会话管理。名称与人设均可通过配置修改。
 
 ## 快速开始
 
@@ -127,3 +127,62 @@ uv run pytest
 
 测试不需要真实 API Key，使用脚本化假模型验证 Agent 循环、Replyer 回写、
 wait 唤醒/超时、stop 后续轮次、上下文配对裁切、路径安全和连续失败保护。
+
+## 阶段二：NapCat QQ 多会话
+
+阶段二通过 NapCat 的 OneBot 11 正向 WebSocket 服务接收和发送 QQ 消息。
+
+会话映射规则：
+
+- QQ 群聊：`group:<群号>`，同一群的所有成员共享一个 Agent 会话；
+- QQ 私聊：`private:<个人QQ号>`，每个联系人拥有独立 Agent 会话；
+- 群号和 QQ 号即使数值相同，也不会发生 sessionId 冲突。
+
+`SessionManager.sessions` 使用 `dict[str, MessageSession]`。每条消息都会创建一个短生命周期后台分发任务；同一 sessionId 使用独立 `asyncio.Lock` 保护首次创建。会话建立后，同一会话按队列顺序处理，不同群/私聊的 Worker 可以并发运行。
+
+### NapCat 配置
+
+在 NapCat WebUI 的网络配置中创建并启用“WebSocket 服务端/正向 WS”：
+
+- Host：建议本机部署使用 `127.0.0.1`；
+- Port：示例使用 `3001`；
+- 消息格式：`array`；
+- 上报自身消息：关闭；
+- Token：如设置，须与 Bot 配置一致。
+
+然后在本项目 `config.toml` 中加入：
+
+```toml
+[napcat]
+enabled = true
+websocket_url = "ws://127.0.0.1:3001"
+access_token = ""
+connect_timeout_seconds = 10.0
+action_timeout_seconds = 15.0
+reconnect_min_seconds = 1.0
+reconnect_max_seconds = 30.0
+ignore_self_messages = true
+```
+
+启动 QQ 模式：
+
+```powershell
+uv sync --extra dev
+uv run ai-bot-napcat --config config.toml
+```
+
+或使用 venv：
+
+```powershell
+.\.venv\Scripts\ai-bot-napcat.exe --config config.toml
+```
+
+NapCat 断线后客户端会按有限上限指数退避重连。群聊回复使用 `send_group_msg`，私聊回复使用 `send_private_msg`，QQ/群号在内部统一转换为字符串。
+
+相关官方资料：
+
+- [NapCat OneBot 网络基础](https://napneko.github.io/onebot/network)
+- [NapCat OneBot 事件结构](https://napneko.github.io/onebot/basic_event)
+- [NapCat WebUI 网络配置](https://napneko.github.io/config/basic)
+
+阶段二的详细设计和并发保证见 [`docs/stage-two-napcat-sessions.md`](docs/stage-two-napcat-sessions.md)。

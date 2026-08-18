@@ -15,11 +15,14 @@ class SessionRuntime:
         engine: ReasoningEngine,
         input_queue: asyncio.Queue[str],
         ui: UI,
+        *,
+        exit_commands_enabled: bool = True,
     ) -> None:
         self.state = state
         self._engine = engine
         self._input_queue = input_queue
         self._ui = ui
+        self._exit_commands_enabled = exit_commands_enabled
         self._closing = False
 
     async def handle_user_message(self, text: str) -> RoundOutcome:
@@ -35,7 +38,10 @@ class SessionRuntime:
     async def run_forever(self) -> None:
         while not self._closing:
             text = await self._input_queue.get()
-            if text.strip().lower() in {"/exit", "/quit"}:
+            if self._exit_commands_enabled and text.strip().lower() in {
+                "/exit",
+                "/quit",
+            }:
                 self._closing = True
                 break
             await self.handle_user_message(text)
