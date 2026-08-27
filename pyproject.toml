@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stage-one-cli-agent"
-version = "0.2.0"
-description = "支持 CLI 与 NapCat QQ 多会话的 Python 异步 AI Agent"
+version = "0.3.0"
+description = "支持 CLI、NapCat QQ 独立 Runtime 与后台学习的 Python 异步 AI Agent"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

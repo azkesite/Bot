@@ -4,23 +4,44 @@ import asyncio
 
 import pytest
 
-from ai_bot.channels.models import ChannelAddress, ChannelMessage, ChatType
-from ai_bot.session_manager import MessageSession, SessionManager
+from ai_bot.channels.models import GroupInfo, SenderInfo, SessionMessage
+from ai_bot.session_manager import ChatSession, SessionManager
+
+
+def group_message(index: int, *, group_id: str = "10001") -> SessionMessage:
+    return SessionMessage(
+        message_id=str(index),
+        text=f"消息 {index}",
+        sender=SenderInfo(str(index), nickname="群友"),
+        group_info=GroupInfo(group_id),
+    )
+
+
+def private_message(index: int, *, user_id: str = "123") -> SessionMessage:
+    return SessionMessage(
+        message_id=str(index),
+        text=f"私聊 {index}",
+        sender=SenderInfo(user_id, nickname="好友"),
+        group_info=None,
+    )
 
 
 class RecordingRuntime:
-    def __init__(self, queue: asyncio.Queue[str]) -> None:
-        self.queue = queue
-        self.received: list[str] = []
-        self._closing = False
+    def __init__(self, session_id: str) -> None:
+        self.session_id = session_id
+        self.received: list[SessionMessage] = []
+        self.started = False
+        self.closed = False
 
-    async def run_forever(self) -> None:
-        while not self._closing:
-            text = await self.queue.get()
-            self.received.append(text)
+    def start(self) -> None:
+        self.started = True
 
-    def request_close(self) -> None:
-        self._closing = True
+    async def accept_message(self, message: SessionMessage) -> bool:
+        self.received.append(message)
+        return True
+
+    async def aclose(self) -> None:
+        self.closed = True
 
 
 class RecordingFactory:
@@ -29,64 +50,44 @@ class RecordingFactory:
         self.create_count = 0
         self.runtimes: dict[str, RecordingRuntime] = {}
 
-    async def create(
-        self, session_id: str, address: ChannelAddress
-    ) -> MessageSession:
+    async def create_runtime(self, session: ChatSession) -> RecordingRuntime:
         self.create_count += 1
         if self.creation_gate is not None:
             await self.creation_gate.wait()
         else:
-            # 主动让出事件循环，扩大并发创建竞态窗口。
             await asyncio.sleep(0)
-        queue: asyncio.Queue[str] = asyncio.Queue()
-        runtime = RecordingRuntime(queue)
-        self.runtimes[session_id] = runtime
-        return MessageSession(
-            session_id=session_id,
-            address=address,
-            runtime=runtime,  # type: ignore[arg-type]
-            message_queue=queue,
-        )
-
-
-async def _wait_for_count(runtime: RecordingRuntime, count: int) -> None:
-    async with asyncio.timeout(1):
-        while len(runtime.received) < count:
-            await asyncio.sleep(0)
+        runtime = RecordingRuntime(session.session_id)
+        self.runtimes[session.session_id] = runtime
+        return runtime
 
 
 @pytest.mark.asyncio
-async def test_concurrent_creation_uses_one_lock_and_one_session():
+async def test_concurrent_creation_publishes_one_session_and_runtime():
     factory = RecordingFactory()
-    manager = SessionManager(factory)
-    address = ChannelAddress(ChatType.GROUP, "10001")
-    messages = [
-        ChannelMessage(address, str(index), f"消息 {index}", sender_name="群友")
-        for index in range(50)
-    ]
+    manager = SessionManager(factory)  # type: ignore[arg-type]
+    messages = [group_message(index) for index in range(50)]
 
     sessions = await asyncio.gather(*(manager.dispatch(msg) for msg in messages))
     runtime = factory.runtimes["group:10001"]
-    await _wait_for_count(runtime, 50)
 
     assert factory.create_count == 1
     assert manager.session_count == 1
+    assert manager.runtime_count == 1
     assert manager.lock_count == 1
+    assert set(manager.sessions) == set(manager.runtimes) == {"group:10001"}
     assert len({id(session) for session in sessions}) == 1
-    assert len(runtime.received) == 50
+    assert runtime.started
+    assert runtime.received == messages
     await manager.aclose()
+    assert runtime.closed
 
 
 @pytest.mark.asyncio
-async def test_group_and_private_ids_create_isolated_sessions():
+async def test_group_and_private_same_numeric_id_are_isolated():
     factory = RecordingFactory()
-    manager = SessionManager(factory)
-    group = ChannelMessage(
-        ChannelAddress(ChatType.GROUP, "123"), "123", "群消息"
-    )
-    private = ChannelMessage(
-        ChannelAddress(ChatType.PRIVATE, "123"), "123", "私聊消息"
-    )
+    manager = SessionManager(factory)  # type: ignore[arg-type]
+    group = group_message(1, group_id="123")
+    private = private_message(2, user_id="123")
 
     group_session, private_session = await asyncio.gather(
         manager.dispatch(group), manager.dispatch(private)
@@ -95,7 +96,11 @@ async def test_group_and_private_ids_create_isolated_sessions():
     assert group_session.session_id == "group:123"
     assert private_session.session_id == "private:123"
     assert group_session is not private_session
-    assert set(manager.sessions) == {"group:123", "private:123"}
+    assert manager.get_runtime("group:123") is not manager.get_runtime("private:123")
+    assert set(manager.sessions) == set(manager.runtimes) == {
+        "group:123",
+        "private:123",
+    }
     await manager.aclose()
 
 
@@ -103,16 +108,10 @@ async def test_group_and_private_ids_create_isolated_sessions():
 async def test_different_session_ids_can_be_created_concurrently():
     gate = asyncio.Event()
     factory = RecordingFactory(gate)
-    manager = SessionManager(factory)
-    group = ChannelMessage(
-        ChannelAddress(ChatType.GROUP, "1"), "10", "群消息"
-    )
-    private = ChannelMessage(
-        ChannelAddress(ChatType.PRIVATE, "2"), "2", "私聊消息"
-    )
+    manager = SessionManager(factory)  # type: ignore[arg-type]
     tasks = [
-        asyncio.create_task(manager.dispatch(group)),
-        asyncio.create_task(manager.dispatch(private)),
+        asyncio.create_task(manager.dispatch(group_message(1, group_id="1"))),
+        asyncio.create_task(manager.dispatch(private_message(2, user_id="2"))),
     ]
 
     async with asyncio.timeout(1):
@@ -127,22 +126,47 @@ async def test_different_session_ids_can_be_created_concurrently():
 
 
 @pytest.mark.asyncio
-async def test_same_group_different_senders_share_one_session():
+async def test_same_group_different_senders_share_runtime_and_original_messages():
     factory = RecordingFactory()
-    manager = SessionManager(factory)
-    address = ChannelAddress(ChatType.GROUP, "888")
+    manager = SessionManager(factory)  # type: ignore[arg-type]
+    first_message = SessionMessage(
+        "11",
+        "你好",
+        SenderInfo("11", nickname="甲"),
+        GroupInfo("888"),
+    )
+    second_message = SessionMessage(
+        "22",
+        "在吗",
+        SenderInfo("22", nickname="乙"),
+        GroupInfo("888"),
+    )
 
-    first = await manager.dispatch(
-        ChannelMessage(address, "11", "你好", sender_name="甲")
-    )
-    second = await manager.dispatch(
-        ChannelMessage(address, "22", "在吗", sender_name="乙")
-    )
-    await _wait_for_count(factory.runtimes["group:888"], 2)
+    first = await manager.dispatch(first_message)
+    second = await manager.dispatch(second_message)
+    runtime = factory.runtimes["group:888"]
 
     assert first is second
-    assert factory.runtimes["group:888"].received == [
-        "[甲，QQ:11] 你好",
-        "[乙，QQ:22] 在吗",
-    ]
+    assert runtime.received[0] is first_message
+    assert runtime.received[1] is second_message
     await manager.aclose()
+
+
+@pytest.mark.asyncio
+async def test_close_during_creation_does_not_publish_half_session():
+    gate = asyncio.Event()
+    factory = RecordingFactory(gate)
+    manager = SessionManager(factory)  # type: ignore[arg-type]
+    dispatch_task = asyncio.create_task(manager.dispatch(group_message(1)))
+
+    async with asyncio.timeout(1):
+        while factory.create_count < 1:
+            await asyncio.sleep(0)
+    await manager.aclose()
+    gate.set()
+
+    with pytest.raises(RuntimeError, match="已关闭"):
+        await dispatch_task
+    assert manager.sessions == {}
+    assert manager.runtimes == {}
+    assert factory.runtimes["group:10001"].closed

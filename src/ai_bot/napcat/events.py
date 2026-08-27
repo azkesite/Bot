@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ai_bot.channels.models import ChannelAddress, ChannelMessage, ChatType
+from ai_bot.channels.models import GroupInfo, SenderInfo, SessionMessage
 
 
 class NapCatEventError(ValueError):
@@ -53,7 +53,7 @@ def _message_text(event: dict[str, Any], self_id: str) -> str:
 
 def parse_message_event(
     event: dict[str, Any], *, ignore_self_messages: bool = True
-) -> ChannelMessage | None:
+) -> SessionMessage | None:
     """把 OneBot 11 群/私聊消息转换成内部通道消息。"""
 
     if event.get("post_type") != "message":
@@ -67,28 +67,39 @@ def parse_message_event(
     if ignore_self_messages and user_id == self_id:
         return None
 
-    if message_type == "group":
-        group_id = _id(event.get("group_id"), "group_id")
-        address = ChannelAddress(ChatType.GROUP, group_id)
-    else:
-        address = ChannelAddress(ChatType.PRIVATE, user_id)
+    raw_group_name = event.get("group_name", "")
+    group_name = raw_group_name.strip() if isinstance(raw_group_name, str) else ""
+    group_info = (
+        GroupInfo(
+            _id(event.get("group_id"), "group_id"),
+            group_name=group_name,
+        )
+        if message_type == "group"
+        else None
+    )
 
     sender = event.get("sender")
-    sender_name = ""
+    nickname = ""
+    card = ""
+    role = ""
     if isinstance(sender, dict):
-        card = sender.get("card")
-        nickname = sender.get("nickname")
-        if isinstance(card, str) and card.strip():
-            sender_name = card.strip()
-        elif isinstance(nickname, str):
-            sender_name = nickname.strip()
+        raw_card = sender.get("card")
+        raw_nickname = sender.get("nickname")
+        raw_role = sender.get("role")
+        card = raw_card.strip() if isinstance(raw_card, str) else ""
+        nickname = raw_nickname.strip() if isinstance(raw_nickname, str) else ""
+        role = raw_role.strip() if isinstance(raw_role, str) else ""
 
-    return ChannelMessage(
-        address=address,
-        user_id=user_id,
+    return SessionMessage(
+        message_id=_id(event.get("message_id"), "message_id"),
         text=_message_text(event, self_id),
-        message_id=str(event.get("message_id", "")),
-        sender_name=sender_name,
+        sender=SenderInfo(
+            user_id=user_id,
+            nickname=nickname,
+            card=card,
+            role=role,
+        ),
+        group_info=group_info,
         self_id=self_id,
         raw_event=event,
     )

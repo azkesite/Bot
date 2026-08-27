@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import uuid4
 
+from ai_bot.channels.models import Turn
+
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
 MessageVisibility = Literal["model", "user", "internal"]
@@ -34,6 +36,7 @@ class ToolResult:
     user_visible: bool = False
     should_stop: bool = False
     incoming_user_message: str | None = None
+    incoming_turn: Turn | None = None
     important: bool = True
     model_failure: bool = False
 
@@ -48,10 +51,28 @@ class Message:
     tool_call_id: str | None = None
     visibility: MessageVisibility = "model"
     important: bool = False
+    source_message_id: str | None = None
+    sender_id: str | None = None
+    session_id: str | None = None
 
     @classmethod
-    def user(cls, content: str) -> Message:
-        return cls(role="user", content=content, visibility="user", important=True)
+    def user(
+        cls,
+        content: str,
+        *,
+        source_message_id: str | None = None,
+        sender_id: str | None = None,
+        session_id: str | None = None,
+    ) -> Message:
+        return cls(
+            role="user",
+            content=content,
+            visibility="user",
+            important=True,
+            source_message_id=source_message_id,
+            sender_id=sender_id,
+            session_id=session_id,
+        )
 
     @classmethod
     def assistant_tool_calls(
@@ -99,6 +120,8 @@ class PerceptionSnapshot:
     cognition: str = "未启用"
     timing: str = "未启用"
     user_features: str = "未启用"
+    expressions: str = "未启用"
+    jargon: str = "未启用"
     generated_at: datetime = field(default_factory=utc_now)
 
     def as_prompt(self) -> str:
@@ -106,7 +129,16 @@ class PerceptionSnapshot:
             f"情绪：{self.emotion}\n"
             f"意图：{self.cognition}\n"
             f"Timing：{self.timing}\n"
-            f"相关用户特征：{self.user_features}"
+            f"相关用户特征：{self.user_features}\n"
+            f"当前群表达风格：{self.expressions}\n"
+            f"当前群黑话：{self.jargon}"
+        )
+
+    def as_reply_context(self) -> str:
+        return (
+            f"用户知识：{self.user_features}\n"
+            f"表达风格：{self.expressions}\n"
+            f"黑话释义：{self.jargon}"
         )
 
 

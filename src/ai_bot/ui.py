@@ -40,6 +40,8 @@ class RichUI:
         table.add_row("意图", snapshot.cognition)
         table.add_row("Timing", snapshot.timing)
         table.add_row("用户特征", snapshot.user_features)
+        table.add_row("表达风格", snapshot.expressions)
+        table.add_row("群聊黑话", snapshot.jargon)
         self.console.print(Panel(table, title="临时感知", border_style="magenta"))
 
     def show_action(self, summary: str) -> None:

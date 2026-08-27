@@ -39,7 +39,11 @@ async def _send_message(
     arguments: dict[str, Any], context: ToolContext, call: ToolCall
 ) -> ToolResult:
     reason = _require_string(arguments, "reason")
-    reply = await context.replyer.generate(reason, context.state.messages)
+    reply = await context.replyer.generate(
+        reason,
+        context.state.messages,
+        knowledge_context=context.state.perception.as_reply_context(),
+    )
     if context.message_sender is not None:
         try:
             await context.message_sender(reply)
@@ -70,9 +74,12 @@ async def _wait(
     if not 5 <= seconds <= 300:
         raise ToolParameterError("seconds 必须在 5～300 之间")
     try:
-        text = await asyncio.wait_for(
-            context.input_queue.get(),
-            timeout=seconds * context.runtime.wait_time_scale,
+        timeout = seconds * context.runtime.wait_time_scale
+        incoming = await asyncio.wait_for(
+            context.turn_source()
+            if context.turn_source is not None
+            else context.input_queue.get(),
+            timeout=timeout,
         )
     except TimeoutError:
         return ToolResult(
@@ -81,6 +88,18 @@ async def _wait(
             f"等待已超时：{seconds} 秒内没有收到用户输入。",
             important=True,
         )
+    if context.turn_source is not None:
+        turn = incoming
+        text = turn.to_agent_text()
+        return ToolResult(
+            call.id,
+            call.name,
+            f"用户说：{text}",
+            incoming_turn=turn,
+            important=True,
+        )
+
+    text = incoming
     if context.exit_commands_enabled and text.strip().lower() in {
         "/exit",
         "/quit",

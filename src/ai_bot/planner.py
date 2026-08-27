@@ -52,12 +52,19 @@ class Replyer:
         self._prompts = prompts
         self._config = config
 
-    async def generate(self, reason: str, history: list[Message]) -> str:
+    async def generate(
+        self,
+        reason: str,
+        history: list[Message],
+        *,
+        knowledge_context: str = "暂无",
+    ) -> str:
         system = self._prompts.render(
             "replyer",
             bot_name=self._config.bot_name,
             persona=self._config.persona,
             reason=reason,
+            knowledge_context=knowledge_context,
         )
         messages = [{"role": "system", "content": system}]
         messages.extend(message.to_llm_dict() for message in history)
@@ -70,4 +77,3 @@ class Replyer:
         if not reply:
             raise ValueError("Replyer 返回了空回复")
         return reply
-

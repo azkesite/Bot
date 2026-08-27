@@ -19,6 +19,8 @@ user_profile = true
 file_tools = true
 context_summary = true
 mcp = false
+language_learning = true
+user_learning = true
 
 [runtime]
 max_agent_steps = 10
@@ -28,6 +30,13 @@ context_max_chars = 40000
 keep_recent_blocks = 16
 file_max_bytes = 1048576
 list_max_entries = 200
+
+[learning]
+min_messages = 20
+min_interval_seconds = 60.0
+turn_batch_window_seconds = 0.2
+max_batch_messages = 100
+max_buffer_messages = 1000
 
 [napcat]
 enabled = false

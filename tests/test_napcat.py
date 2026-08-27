@@ -45,6 +45,8 @@ def test_parse_group_event_uses_group_session_id():
 
     assert message is not None
     assert message.session_id == "group:2000"
+    assert message.group_info is not None
+    assert message.group_info.group_id == "2000"
     assert message.user_id == "1000"
     assert message.sender_name == "群名片"
     assert message.text == "你好 [图片]"
@@ -65,6 +67,7 @@ def test_parse_private_event_uses_user_session_id():
 
     assert message is not None
     assert message.session_id == "private:1000"
+    assert message.group_info is None
     assert message.text == "私聊内容"
 
 
@@ -76,6 +79,11 @@ def test_parser_ignores_non_message_and_self_message():
 def test_parser_rejects_group_event_without_group_id():
     with pytest.raises(NapCatEventError, match="group_id"):
         parse_message_event(group_event(group_id=None))
+
+
+def test_parser_rejects_message_without_message_id():
+    with pytest.raises(NapCatEventError, match="message_id"):
+        parse_message_event(group_event(message_id=None))
 
 
 @pytest.mark.asyncio
@@ -171,7 +179,7 @@ async def test_napcat_websocket_receives_event_and_correlates_action_response():
 
 
 class StaticReplyer:
-    async def generate(self, reason, history):
+    async def generate(self, reason, history, **kwargs):
         return "实际 QQ 回复"
 
 

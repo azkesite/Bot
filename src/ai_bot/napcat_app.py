@@ -9,6 +9,11 @@ from rich.console import Console
 
 from ai_bot.config import BotConfig
 from ai_bot.llm import OpenAICompatibleLLMClient
+from ai_bot.learning import (
+    LanguageLearningService,
+    LearningDatabase,
+    UserLearningService,
+)
 from ai_bot.mcp import MCPManager
 from ai_bot.napcat import NapCatClient, NapCatGateway
 from ai_bot.napcat.client import public_websocket_url
@@ -35,6 +40,12 @@ async def _run(config: BotConfig, console: Console) -> None:
     ui = RichUI(console)
     llm = OpenAICompatibleLLMClient(config.llm)
     prompts = PromptManager()
+    learning_database = LearningDatabase(data_dir / "learning.sqlite3")
+    await learning_database.initialize()
+    language_learner = LanguageLearningService(
+        llm, prompts, learning_database, config
+    )
+    user_learner = UserLearningService(llm, prompts, learning_database, config)
     registry = ToolRegistry()
     register_builtin_tools(registry, include_files=config.features.file_tools)
     mcp = MCPManager()
@@ -50,6 +61,9 @@ async def _run(config: BotConfig, console: Console) -> None:
         registry=registry,
         sender=client,
         ui=ui,
+        learning_database=learning_database,
+        language_learner=language_learner,
+        user_learner=user_learner,
     )
     manager = SessionManager(factory)
     gateway = NapCatGateway(
@@ -67,6 +81,7 @@ async def _run(config: BotConfig, console: Console) -> None:
         await client.aclose()
         await gateway.aclose()
         await mcp.aclose()
+        await learning_database.aclose()
         await llm.aclose()
         ui.show_status("NapCat、会话和模型资源已释放。")
 
