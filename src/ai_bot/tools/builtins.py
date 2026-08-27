@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from ai_bot.tools.registry import (
     ToolRegistry,
     ToolSecurityError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _require_string(arguments: dict[str, Any], key: str) -> str:
@@ -36,7 +39,23 @@ async def _send_message(
     arguments: dict[str, Any], context: ToolContext, call: ToolCall
 ) -> ToolResult:
     reason = _require_string(arguments, "reason")
-    reply = await context.replyer.generate(reason, context.state.messages)
+    reply = await context.replyer.generate(
+        reason,
+        context.state.messages,
+        knowledge_context=context.state.perception.as_reply_context(),
+    )
+    if context.message_sender is not None:
+        try:
+            await context.message_sender(reply)
+        except Exception as exc:  # 外部消息通道的故障隔离边界，保留实际回复文本。
+            logger.exception("send_message 投递到外部通道失败：%s", exc)
+            return ToolResult(
+                call.id,
+                call.name,
+                f"消息投递失败：{exc}；未发送的实际回复：{reply}",
+                user_visible=False,
+                important=True,
+            )
     return ToolResult(
         call.id,
         call.name,
@@ -55,9 +74,12 @@ async def _wait(
     if not 5 <= seconds <= 300:
         raise ToolParameterError("seconds 必须在 5～300 之间")
     try:
-        text = await asyncio.wait_for(
-            context.input_queue.get(),
-            timeout=seconds * context.runtime.wait_time_scale,
+        timeout = seconds * context.runtime.wait_time_scale
+        incoming = await asyncio.wait_for(
+            context.turn_source()
+            if context.turn_source is not None
+            else context.input_queue.get(),
+            timeout=timeout,
         )
     except TimeoutError:
         return ToolResult(
@@ -66,7 +88,22 @@ async def _wait(
             f"等待已超时：{seconds} 秒内没有收到用户输入。",
             important=True,
         )
-    if text.strip().lower() in {"/exit", "/quit"}:
+    if context.turn_source is not None:
+        turn = incoming
+        text = turn.to_agent_text()
+        return ToolResult(
+            call.id,
+            call.name,
+            f"用户说：{text}",
+            incoming_turn=turn,
+            important=True,
+        )
+
+    text = incoming
+    if context.exit_commands_enabled and text.strip().lower() in {
+        "/exit",
+        "/quit",
+    }:
         # 交还给 Runtime 统一处理全局退出，避免 wait 吞掉控制命令。
         context.input_queue.put_nowait(text)
         return ToolResult(
@@ -93,7 +130,7 @@ async def _stop(
     return ToolResult(
         call.id,
         call.name,
-        "当前 Agent 推理轮已结束；CLI 程序继续等待下一条用户消息。",
+        "当前 Agent 推理轮已结束；会话继续等待下一条用户消息。",
         should_stop=True,
         important=False,
     )

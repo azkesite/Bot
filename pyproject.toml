@@ -4,13 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stage-one-cli-agent"
-version = "0.1.0"
-description = "可运行的 Python 异步 CLI Agent 最小闭环"
+version = "0.3.0"
+description = "支持 CLI、NapCat QQ 独立 Runtime 与后台学习的 Python 异步 AI Agent"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "httpx>=0.27,<1",
   "rich>=13.9,<15",
+  "websockets>=13,<16",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,7 @@ dev = [
 
 [project.scripts]
 ai-bot = "ai_bot.cli:main"
+ai-bot-napcat = "ai_bot.napcat_app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ai_bot"]
@@ -29,4 +31,3 @@ packages = ["src/ai_bot"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 addopts = "-q"
-

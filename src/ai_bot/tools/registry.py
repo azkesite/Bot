@@ -6,12 +6,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from ai_bot.channels.models import Turn
 from ai_bot.config import RuntimeSettings
 from ai_bot.llm import LLMError
 from ai_bot.models import SessionState, ToolCall, ToolResult
 from ai_bot.planner import Replyer
 
 logger = logging.getLogger(__name__)
+
+MessageSender = Callable[[str], Awaitable[None]]
+TurnSource = Callable[[], Awaitable[Turn]]
 
 
 class ToolError(RuntimeError):
@@ -33,6 +37,9 @@ class ToolContext:
     input_queue: asyncio.Queue[str]
     work_dir: Path
     runtime: RuntimeSettings
+    message_sender: MessageSender | None = None
+    exit_commands_enabled: bool = True
+    turn_source: TurnSource | None = None
 
 
 ToolHandler = Callable[[dict[str, Any], ToolContext, ToolCall], Awaitable[ToolResult]]

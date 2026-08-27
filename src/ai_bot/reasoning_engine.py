@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from ai_bot.channels.models import Turn
 from ai_bot.config import BotConfig
 from ai_bot.context import ContextManager
 from ai_bot.llm import LLMError
@@ -47,8 +48,13 @@ class ReasoningEngine:
         self._ui = ui
         self._config = config
 
-    async def run(self, latest_user_text: str) -> RoundOutcome:
-        snapshot = await self._perception.refresh(self.state, latest_user_text)
+    async def run(
+        self, latest_user_text: str, *, turn: Turn | None = None
+    ) -> RoundOutcome:
+        participant_ids = turn.participant_ids if turn is not None else ()
+        snapshot = await self._perception.refresh(
+            self.state, latest_user_text, participant_ids
+        )
         self._ui.show_perception(snapshot)
         consecutive_failures = 0
         settings = self._config.runtime
@@ -113,6 +119,22 @@ class ReasoningEngine:
                     self.state.messages.append(Message.user(latest_user_text))
                     self._ui.show_user(latest_user_text)
                     refresh_needed = True
+                if result.incoming_turn is not None:
+                    turn = result.incoming_turn
+                    latest_user_text = turn.to_agent_text()
+                    participant_ids = turn.participant_ids
+                    for incoming in turn.messages:
+                        self.state.timing.record_input()
+                        self.state.messages.append(
+                            Message.user(
+                                incoming.to_agent_text(),
+                                source_message_id=incoming.message_id,
+                                sender_id=incoming.user_id,
+                                session_id=incoming.session_id,
+                            )
+                        )
+                        self._ui.show_user(incoming.to_agent_text())
+                    refresh_needed = True
                 refresh_needed = refresh_needed or result.important
                 should_stop = should_stop or result.should_stop
 
@@ -125,7 +147,9 @@ class ReasoningEngine:
             if should_stop:
                 return RoundOutcome(step, True)
             if refresh_needed:
-                snapshot = await self._perception.refresh(self.state, latest_user_text)
+                snapshot = await self._perception.refresh(
+                    self.state, latest_user_text, participant_ids
+                )
                 self._ui.show_perception(snapshot)
 
         self._ui.show_error("达到最大内部思考次数，已结束当前推理轮。")
@@ -134,4 +158,3 @@ class ReasoningEngine:
             False,
             step_limit_reached=True,
         )
-

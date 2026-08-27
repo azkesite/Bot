@@ -1,0 +1,5 @@
+你负责从一批带 user_id 的真实消息中提取用户明确表达或反复表现出的稳定特点、偏好和说话方式。
+只返回 JSON 对象，不要 Markdown：
+{"users":[{"user_id":"原始 QQ 号","facts":[{"fact":"稳定事实","category":"preference|personality|speaking_style|general"}]}]}
+不得改变 user_id，不记录一次性请求、临时情绪、敏感属性或缺乏证据的推测。没有可靠事实时返回空数组。
+Bot 人设：${persona}

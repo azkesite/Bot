@@ -40,6 +40,8 @@ class RichUI:
         table.add_row("意图", snapshot.cognition)
         table.add_row("Timing", snapshot.timing)
         table.add_row("用户特征", snapshot.user_features)
+        table.add_row("表达风格", snapshot.expressions)
+        table.add_row("群聊黑话", snapshot.jargon)
         self.console.print(Panel(table, title="临时感知", border_style="magenta"))
 
     def show_action(self, summary: str) -> None:
@@ -83,3 +85,33 @@ class NullUI:
     def show_status(self, text: str) -> None:
         pass
 
+
+class ScopedUI:
+    """为并发多会话输出增加 sessionId，便于定位日志。"""
+
+    def __init__(self, delegate: UI, session_id: str) -> None:
+        self._delegate = delegate
+        self._session_id = session_id
+
+    def show_user(self, text: str) -> None:
+        self._delegate.show_user(f"[{self._session_id}] {text}")
+
+    def show_perception(self, snapshot: PerceptionSnapshot) -> None:
+        self._delegate.show_status(f"[{self._session_id}] 感知刷新")
+        self._delegate.show_perception(snapshot)
+
+    def show_action(self, summary: str) -> None:
+        self._delegate.show_action(f"[{self._session_id}] {summary}")
+
+    def show_tool_result(self, result: ToolResult) -> None:
+        self._delegate.show_status(f"[{self._session_id}] 工具结果")
+        self._delegate.show_tool_result(result)
+
+    def show_reply(self, bot_name: str, text: str) -> None:
+        self._delegate.show_reply(f"{bot_name} · {self._session_id}", text)
+
+    def show_error(self, text: str) -> None:
+        self._delegate.show_error(f"[{self._session_id}] {text}")
+
+    def show_status(self, text: str) -> None:
+        self._delegate.show_status(f"[{self._session_id}] {text}")

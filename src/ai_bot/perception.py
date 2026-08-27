@@ -7,6 +7,7 @@ from typing import Any
 
 from ai_bot.config import BotConfig
 from ai_bot.knowledge import KnowledgeStore
+from ai_bot.learning import LearningContext, LearningDatabase
 from ai_bot.llm import LLMClient, LLMError
 from ai_bot.models import PerceptionSnapshot, SessionState
 from ai_bot.prompt_manager import PromptManager
@@ -21,13 +22,23 @@ class PerceptionService:
         prompts: PromptManager,
         knowledge: KnowledgeStore,
         config: BotConfig,
+        *,
+        learning_database: LearningDatabase | None = None,
+        session_id: str = "",
     ) -> None:
         self._llm = llm
         self._prompts = prompts
         self._knowledge = knowledge
         self._config = config
+        self._learning_database = learning_database
+        self._session_id = session_id
 
-    async def refresh(self, state: SessionState, latest_user_text: str) -> PerceptionSnapshot:
+    async def refresh(
+        self,
+        state: SessionState,
+        latest_user_text: str,
+        participant_ids: tuple[str, ...] = (),
+    ) -> PerceptionSnapshot:
         """四类感知并行刷新；新快照会整体替换旧快照。"""
 
         emotion_task = self._optional(
@@ -50,14 +61,18 @@ class PerceptionService:
             self._config.features.user_profile,
             self._user_features(latest_user_text),
         )
-        emotion, cognition, timing, user_features = await asyncio.gather(
-            emotion_task, cognition_task, timing_task, profile_task
+        learned_task = self._learned_context(latest_user_text, participant_ids)
+        emotion, cognition, timing, legacy_features, learned = await asyncio.gather(
+            emotion_task, cognition_task, timing_task, profile_task, learned_task
         )
+        user_parts = [part for part in (legacy_features, *learned.user_facts) if part]
         snapshot = PerceptionSnapshot(
             emotion=emotion,
             cognition=cognition,
             timing=timing,
-            user_features=user_features,
+            user_features="；".join(user_parts) or "未检索到相关稳定特征",
+            expressions="；".join(learned.expressions) or "未学习到当前群表达风格",
+            jargon="；".join(learned.jargon) or "未学习到当前群黑话",
         )
         state.perception = snapshot
         return snapshot
@@ -98,3 +113,18 @@ class PerceptionService:
     async def _user_features(self, topic: str) -> str:
         facts = await self._knowledge.retrieve(topic)
         return "；".join(facts) if facts else "未检索到相关稳定特征"
+
+    async def _learned_context(
+        self, topic: str, participant_ids: tuple[str, ...]
+    ) -> LearningContext:
+        if self._learning_database is None:
+            return LearningContext()
+        try:
+            return await self._learning_database.retrieve(
+                self._session_id,
+                participant_ids,
+                topic,
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            logger.error("PerceptionService.学习知识检索失败：%s", exc)
+            return LearningContext()
